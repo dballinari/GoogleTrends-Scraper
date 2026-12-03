@@ -37,6 +37,7 @@ dependencies = [
 dev = [
     "pytest>=7",
     "pytest-cov>=4",
+    "pytest-timeout>=2",
     "ruff>=0.6",
     "mypy>=1.10",
     "pandas-stubs",
@@ -56,6 +57,7 @@ include = ["src", "tests", "examples", "README.md", "CHANGELOG.md", "LICENSE"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+timeout = 300
 markers = [
     "browser: drives a real Chromium through Playwright (needs `playwright install chromium`)",
     "live: talks to trends.google.com (opt in with GTRENDS_LIVE=1)",

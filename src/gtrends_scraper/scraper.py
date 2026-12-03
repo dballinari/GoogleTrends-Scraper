@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import random
 import time
@@ -106,11 +105,6 @@ class GoogleTrendsScraper:
     def close(self) -> None:
         """Close the browser. The scraper restarts it if it is used again."""
         self.browser.close()
-
-    def __del__(self) -> None:
-        # Never raise during garbage collection.
-        with contextlib.suppress(Exception):
-            self.close()
 
     # ------------------------------------------------------------------ public API
     def get_trends(

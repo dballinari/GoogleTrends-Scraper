@@ -39,6 +39,10 @@ EXPLORE_PAGE = f"""<!doctype html><html><body>
 
 NO_DATA_PAGE = "<html><body><p>Hmm, your search doesn't have enough data to show here.</p></body></html>"
 BROKEN_PAGE = "<html><body><p>Oops! Something went wrong.</p></body></html>"
+THROTTLED_PAGE = (
+    "<html><body><p>Oops! Something went wrong.</p>"
+    "<script>fetch('/trends/api/widgetdata/multiline?req=1')</script></body></html>"
+)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -47,6 +51,7 @@ class Handler(BaseHTTPRequestHandler):
             "/explore": (200, EXPLORE_PAGE),
             "/nodata": (200, NO_DATA_PAGE),
             "/broken": (200, BROKEN_PAGE),
+            "/throttled": (200, THROTTLED_PAGE),
         }
         status, body = routes.get(self.path.split("?")[0], (429, "Too Many Requests"))
         payload = body.encode()
@@ -101,6 +106,11 @@ def test_rate_limit_and_missing_button(server, browser):
         browser.fetch_csv(f"{server}/other")
     with pytest.raises(ScrapingError):
         browser.fetch_csv(f"{server}/broken")
+
+
+def test_throttled_api_calls_raise_rate_limit(server, browser):
+    with pytest.raises(RateLimitError, match="widgetdata/multiline: 429"):
+        browser.fetch_csv(f"{server}/throttled")
 
 
 def test_debug_snapshot(server, browser, tmp_path, monkeypatch):

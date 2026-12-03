@@ -13,6 +13,8 @@ First release as an installable package, `gtrends-scraper`.
 - The returned DataFrame's index is named `date`, and columns are always the keywords as given
   (previously they were sometimes Google's labels such as `foo: (United States)`).
 - Requires Python 3.10+.
+- `del scraper` no longer closes the browser. Use `with GoogleTrendsScraper() as scraper:` or call
+  `scraper.close()` (closing Playwright from a destructor could hang the interpreter).
 
 ### New
 

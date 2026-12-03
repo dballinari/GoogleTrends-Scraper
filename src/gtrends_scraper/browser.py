@@ -72,6 +72,8 @@ class PlaywrightBrowser:
         self._context: BrowserContext | None = None
         self._page: Page | None = None
         self.warm_up_url: str | None = HOME_URL
+        #: HTTP statuses of the Trends API calls made by the current page.
+        self.api_responses: list[tuple[int, str]] = []
 
     @property
     def is_running(self) -> bool:
@@ -120,6 +122,7 @@ class PlaywrightBrowser:
         )
         self._context.set_default_timeout(self.timeout_ms)
         self._page = self._context.new_page()
+        self._page.on("response", self._record_api_response)
         if self.warm_up_url:
             # Visiting the home page first sets the cookies the Explore page expects.
             try:
@@ -127,6 +130,12 @@ class PlaywrightBrowser:
                 self._accept_consent()
             except Exception as exc:
                 logger.debug("Warm-up request failed: %s", exc)
+
+    def _record_api_response(self, response: Any) -> None:
+        if "/trends/api/" in response.url:
+            path = response.url.split("?")[0].split("/trends/api/")[-1]
+            self.api_responses.append((response.status, path))
+            logger.debug("Trends API %s -> %s", path, response.status)
 
     def _accept_consent(self) -> None:
         page = self._page
@@ -152,6 +161,7 @@ class PlaywrightBrowser:
         page = self._page
         assert page is not None
         logger.debug("Opening %s", url)
+        self.api_responses = []
         response = page.goto(url, wait_until="domcontentloaded")
         if response is not None and response.status == 429:
             raise RateLimitError("Google Trends answered 429 (too many requests).")
@@ -166,9 +176,11 @@ class PlaywrightBrowser:
                 logger.info("Google Trends has not enough data for %s", url)
                 return ""
             self._save_debug_snapshot("no-export-button")
-            if RATE_LIMIT_PATTERN.search(text):
-                raise RateLimitError("Google Trends is throttling requests.") from exc
-            raise ScrapingError(f"The chart's export button did not appear for {url}") from exc
+            failed = [f"{path}: {status}" for status, path in self.api_responses if status >= 400]
+            if RATE_LIMIT_PATTERN.search(text) or any(s == 429 for s, _ in self.api_responses):
+                raise RateLimitError(f"Google Trends is throttling requests ({', '.join(failed)}).") from exc
+            detail = f" (failed API calls: {', '.join(failed)})" if failed else ""
+            raise ScrapingError(f"The chart's export button did not appear for {url}{detail}") from exc
 
         try:
             with page.expect_download() as download_info:
