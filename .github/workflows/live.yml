@@ -40,7 +40,7 @@ jobs:
         run: python .github/scripts/summarize_debug.py debug
       - name: Upload screenshots of failed page loads
         if: steps.live.outcome == 'failure'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: live-debug
           path: debug/
