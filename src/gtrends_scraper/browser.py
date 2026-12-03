@@ -1,0 +1,188 @@
+"""Headless browser that downloads CSV files from the Google Trends web page."""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import re
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Protocol
+
+from .exceptions import RateLimitError, ScrapingError
+from .urls import HOME_URL
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, BrowserContext, Page, Playwright
+
+logger = logging.getLogger(__name__)
+
+#: CSS selector of the "download CSV" button of the interest-over-time chart.
+EXPORT_BUTTON_SELECTOR = "widget[type='fe_line_chart'] .widget-actions-item.export"
+#: Text Google shows when a query has too little search volume.
+NO_DATA_PATTERN = re.compile(r"(doesn.t have enough data|not enough data)", re.IGNORECASE)
+#: Text Google shows when it throttles requests.
+RATE_LIMIT_PATTERN = re.compile(r"(too many requests|error 429|\b429\b)", re.IGNORECASE)
+#: Buttons on Google's cookie consent page (shown in the EU/UK/CH).
+CONSENT_BUTTON_PATTERN = re.compile(r"^\s*(Reject all|Accept all)\s*$", re.IGNORECASE)
+
+
+class CsvFetcher(Protocol):
+    """Anything that can turn a Google Trends Explore URL into CSV text."""
+
+    def fetch_csv(self, url: str) -> str:
+        """Return the content of the CSV file, or ``""`` if Google has no data."""
+
+    def close(self) -> None:
+        """Release all resources."""
+
+
+class PlaywrightBrowser:
+    """Drives a Chromium browser with Playwright and clicks the CSV export button.
+
+    Args:
+        headless: Run the browser without a visible window.
+        language: Browser locale; English keeps the CSV headers predictable.
+        timeout: Seconds to wait for the chart to load before giving up.
+        executable_path: Optional path to a Chromium/Chrome binary to use
+            instead of the browser installed by ``playwright install``.
+        channel: Optional browser channel such as ``"chrome"`` or ``"msedge"``
+            to use a locally installed browser.
+        launch_options: Extra keyword arguments for ``chromium.launch``.
+    """
+
+    def __init__(
+        self,
+        headless: bool = True,
+        language: str = "en-US",
+        timeout: float = 30.0,
+        executable_path: str | None = None,
+        channel: str | None = None,
+        launch_options: dict[str, Any] | None = None,
+    ) -> None:
+        self.headless = headless
+        self.language = language
+        self.timeout_ms = timeout * 1000
+        self.executable_path = executable_path
+        self.channel = channel
+        self.launch_options = dict(launch_options or {})
+        self._playwright: Playwright | None = None
+        self._browser: Browser | None = None
+        self._context: BrowserContext | None = None
+        self._page: Page | None = None
+        self.warm_up_url: str | None = HOME_URL
+
+    @property
+    def is_running(self) -> bool:
+        return self._page is not None
+
+    def start(self) -> None:
+        """Launch the browser. Does nothing if it is already running."""
+        if self.is_running:
+            return
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError as exc:  # pragma: no cover - playwright is a hard dependency
+            raise ScrapingError("Playwright is not installed: pip install playwright") from exc
+
+        self._playwright = sync_playwright().start()
+        options: dict[str, Any] = {
+            "headless": self.headless,
+            "args": ["--disable-blink-features=AutomationControlled"],
+            **self.launch_options,
+        }
+        if self.executable_path:
+            options["executable_path"] = self.executable_path
+        if self.channel:
+            options["channel"] = self.channel
+        try:
+            self._browser = self._playwright.chromium.launch(**options)
+        except Exception as exc:
+            self.close()
+            raise ScrapingError(
+                f"Could not launch Chromium ({exc}). Run `playwright install chromium` once, "
+                "or pass channel='chrome' to use an installed Google Chrome."
+            ) from exc
+
+        # Headless Chromium announces itself as "HeadlessChrome", which Google may block.
+        probe = self._browser.new_page()
+        user_agent = probe.evaluate("navigator.userAgent")
+        probe.close()
+        self._context = self._browser.new_context(
+            locale=self.language,
+            accept_downloads=True,
+            viewport={"width": 1920, "height": 1080},
+            user_agent=user_agent.replace("HeadlessChrome", "Chrome"),
+        )
+        self._context.add_init_script(
+            "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
+        )
+        self._context.set_default_timeout(self.timeout_ms)
+        self._page = self._context.new_page()
+        if self.warm_up_url:
+            # Visiting the home page first sets the cookies the Explore page expects.
+            try:
+                self._page.goto(self.warm_up_url, wait_until="domcontentloaded")
+                self._accept_consent()
+            except Exception as exc:
+                logger.debug("Warm-up request failed: %s", exc)
+
+    def _accept_consent(self) -> None:
+        page = self._page
+        assert page is not None
+        if "consent." not in page.url:
+            return
+        logger.debug("Answering Google's cookie consent page")
+        button = page.get_by_role("button", name=CONSENT_BUTTON_PATTERN).first
+        button.click()
+        page.wait_for_url(lambda url: "consent." not in url)
+
+    def fetch_csv(self, url: str) -> str:
+        """Open ``url`` and download the interest-over-time CSV file.
+
+        Returns:
+            The CSV text, or ``""`` if Google reports that there is not enough data.
+
+        Raises:
+            RateLimitError: Google answered with HTTP 429.
+            ScrapingError: The export button did not appear or the download failed.
+        """
+        self.start()
+        page = self._page
+        assert page is not None
+        logger.debug("Opening %s", url)
+        response = page.goto(url, wait_until="domcontentloaded")
+        if response is not None and response.status == 429:
+            raise RateLimitError("Google Trends answered 429 (too many requests).")
+        self._accept_consent()
+
+        button = page.locator(EXPORT_BUTTON_SELECTOR).first
+        try:
+            button.wait_for(state="visible")
+        except Exception as exc:
+            text = page.locator("body").inner_text(timeout=5000)
+            if NO_DATA_PATTERN.search(text):
+                logger.info("Google Trends has not enough data for %s", url)
+                return ""
+            if RATE_LIMIT_PATTERN.search(text):
+                raise RateLimitError("Google Trends is throttling requests.") from exc
+            raise ScrapingError(f"The chart's export button did not appear for {url}") from exc
+
+        try:
+            with page.expect_download() as download_info:
+                button.click()
+            download = download_info.value
+            path = download.path()
+        except Exception as exc:
+            raise ScrapingError(f"Downloading the CSV file failed for {url}: {exc}") from exc
+        return Path(path).read_text(encoding="utf-8-sig")
+
+    def close(self) -> None:
+        """Close the browser and stop Playwright."""
+        for closer in (self._context, self._browser):
+            if closer is not None:
+                with contextlib.suppress(Exception):
+                    closer.close()
+        if self._playwright is not None:
+            with contextlib.suppress(Exception):
+                self._playwright.stop()
+        self._page = self._context = self._browser = self._playwright = None
