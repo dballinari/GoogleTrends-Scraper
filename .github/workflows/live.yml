@@ -19,6 +19,8 @@ jobs:
   live:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Google answers 429 to GitHub's data-centre IPs, so this job reports but never blocks.
+    continue-on-error: true
     env:
       GTRENDS_LIVE: "1"
       GTRENDS_DEBUG_DIR: ${{ github.workspace }}/debug
