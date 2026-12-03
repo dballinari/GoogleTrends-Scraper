@@ -81,7 +81,7 @@ jobs:
           /tmp/venv/bin/pip install dist/*.whl
           /tmp/venv/bin/gtrends-scraper --version
           /tmp/venv/bin/python -c "import gtrends_scraper; print(gtrends_scraper.__all__)"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
