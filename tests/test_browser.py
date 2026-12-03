@@ -103,6 +103,14 @@ def test_rate_limit_and_missing_button(server, browser):
         browser.fetch_csv(f"{server}/broken")
 
 
+def test_debug_snapshot(server, browser, tmp_path, monkeypatch):
+    monkeypatch.setenv("GTRENDS_DEBUG_DIR", str(tmp_path))
+    with pytest.raises(ScrapingError):
+        browser.fetch_csv(f"{server}/broken")
+    saved = sorted(p.suffix for p in tmp_path.iterdir())
+    assert saved == [".html", ".png"]
+
+
 def test_scraper_end_to_end_with_real_browser(server, browser, monkeypatch):
     monkeypatch.setattr("gtrends_scraper.scraper.explore_url", lambda *args: f"{server}/explore")
     scraper = GoogleTrendsScraper(sleep=0, browser=browser)

@@ -1,0 +1,35 @@
+# Smoke test against the real trends.google.com. It is informational: Google
+# may throttle GitHub's data-centre IPs, so a failure here does not block PRs.
+name: Live test
+
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"  # Mondays, to notice when Google changes the page
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GTRENDS_LIVE: "1"
+      GTRENDS_DEBUG_DIR: ${{ github.workspace }}/debug
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]"
+      - run: python -m playwright install --with-deps chromium
+      - run: pytest -m live -o log_cli=true -o log_cli_level=INFO
+      - name: Upload screenshots of failed page loads
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-debug
+          path: debug/
+          if-no-files-found: ignore

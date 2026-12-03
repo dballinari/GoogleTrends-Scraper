@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
 import re
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -163,6 +165,7 @@ class PlaywrightBrowser:
             if NO_DATA_PATTERN.search(text):
                 logger.info("Google Trends has not enough data for %s", url)
                 return ""
+            self._save_debug_snapshot("no-export-button")
             if RATE_LIMIT_PATTERN.search(text):
                 raise RateLimitError("Google Trends is throttling requests.") from exc
             raise ScrapingError(f"The chart's export button did not appear for {url}") from exc
@@ -173,8 +176,23 @@ class PlaywrightBrowser:
             download = download_info.value
             path = download.path()
         except Exception as exc:
+            self._save_debug_snapshot("download-failed")
             raise ScrapingError(f"Downloading the CSV file failed for {url}: {exc}") from exc
         return Path(path).read_text(encoding="utf-8-sig")
+
+    def _save_debug_snapshot(self, reason: str) -> None:
+        """Save a screenshot and the HTML of the page if ``GTRENDS_DEBUG_DIR`` is set."""
+        directory = os.environ.get("GTRENDS_DEBUG_DIR")
+        if not directory or self._page is None:
+            return
+        stem = Path(directory) / f"{time.strftime('%Y%m%d-%H%M%S')}-{reason}"
+        try:
+            stem.parent.mkdir(parents=True, exist_ok=True)
+            self._page.screenshot(path=f"{stem}.png", full_page=True)
+            Path(f"{stem}.html").write_text(self._page.content(), encoding="utf-8")
+            logger.warning("Saved debug snapshot to %s.png/.html", stem)
+        except Exception as exc:
+            logger.debug("Could not save debug snapshot: %s", exc)
 
     def close(self) -> None:
         """Close the browser and stop Playwright."""

@@ -81,7 +81,8 @@ exponential back-off. If it still fails it raises `gtrends_scraper.ScrapingError
 (`RateLimitError` when Google answered "too many requests"). Larger `sleep` values help, and after
 a block Google sometimes needs a pause of 30 minutes or more. Queries with too little search volume
 return an empty or partly empty DataFrame. Logging (`logging.getLogger("gtrends_scraper")`) shows
-what the scraper is doing.
+what the scraper is doing. Set the environment variable `GTRENDS_DEBUG_DIR` to a folder to save a
+screenshot and the HTML of every page on which the download failed.
 
 ## How the rescaling works
 
