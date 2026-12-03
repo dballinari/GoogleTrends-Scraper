@@ -47,13 +47,13 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
+      # System libraries come from the latest Playwright, which knows the current runner image.
+      - run: python -m playwright install-deps chromium
+        if: runner.os == 'Linux'
       - name: Install the oldest supported dependencies
         if: matrix.oldest
         run: pip install "numpy==1.23.5" "pandas==1.5.3" "playwright==1.40.0"
-      - run: python -m playwright install --with-deps chromium
-        if: runner.os == 'Linux'
       - run: python -m playwright install chromium
-        if: runner.os != 'Linux'
       - run: pytest --cov=gtrends_scraper --cov-report=term-missing
 
   build:
