@@ -26,6 +26,9 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: python -m playwright install --with-deps chromium
       - run: pytest -m live -o log_cli=true -o log_cli_level=INFO
+      - name: Summarize failed page loads
+        if: failure()
+        run: python .github/scripts/summarize_debug.py debug
       - name: Upload screenshots of failed page loads
         if: failure()
         uses: actions/upload-artifact@v4
