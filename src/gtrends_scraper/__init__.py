@@ -6,6 +6,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 from .browser import PlaywrightBrowser
 from .exceptions import (
+    ExploreUnavailableError,
     GoogleTrendsError,
     ParseError,
     RateLimitError,
@@ -20,6 +21,7 @@ except PackageNotFoundError:  # pragma: no cover - running from a source checkou
     __version__ = "0.0.0"
 
 __all__ = [
+    "ExploreUnavailableError",
     "GoogleTrendsError",
     "GoogleTrendsScraper",
     "ParseError",

@@ -13,7 +13,7 @@ from typing import Any
 import pandas as pd
 
 from .browser import CsvFetcher, PlaywrightBrowser
-from .exceptions import RateLimitError, ScrapingError
+from .exceptions import ExploreUnavailableError, RateLimitError, ScrapingError
 from .parsing import DAILY, HOURLY, parse_trends_csv
 from .rescaling import (
     keyword_groups,
@@ -216,6 +216,8 @@ class GoogleTrendsScraper:
             self._pause()
             try:
                 text = self.browser.fetch_csv(url)
+            except ExploreUnavailableError:
+                raise  # Retrying cannot bring the classic page back.
             except ScrapingError as exc:
                 last_error = exc
                 continue

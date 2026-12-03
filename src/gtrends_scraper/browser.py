@@ -9,8 +9,9 @@ import re
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
+from urllib.parse import urlparse
 
-from .exceptions import RateLimitError, ScrapingError
+from .exceptions import ExploreUnavailableError, RateLimitError, ScrapingError
 from .urls import HOME_URL
 
 if TYPE_CHECKING:
@@ -24,6 +25,16 @@ EXPORT_BUTTON_SELECTOR = "widget[type='fe_line_chart'] .widget-actions-item.expo
 NO_DATA_PATTERN = re.compile(r"(doesn.t have enough data|not enough data)", re.IGNORECASE)
 #: Text Google shows when it throttles requests.
 RATE_LIMIT_PATTERN = re.compile(r"(too many requests|error 429|\b429\b)", re.IGNORECASE)
+#: Text of the new Explore page, which only works for signed-in users.
+SIGN_IN_PATTERN = re.compile(
+    r"(sign in to try the new explore|classic explore (is|has) (expired|been))", re.IGNORECASE
+)
+#: Message for :class:`~gtrends_scraper.exceptions.ExploreUnavailableError`.
+EXPLORE_UNAVAILABLE_MESSAGE = (
+    "Google did not serve the classic Explore page for {url} (it showed {where}). "
+    "Google is replacing classic Explore with a new page that requires signing in, "
+    "which this version of gtrends-scraper does not support yet."
+)
 #: Buttons on Google's cookie consent page (shown in the EU/UK/CH).
 CONSENT_BUTTON_PATTERN = re.compile(r"^\s*(Reject all|Accept all)\s*$", re.IGNORECASE)
 
@@ -155,6 +166,7 @@ class PlaywrightBrowser:
 
         Raises:
             RateLimitError: Google answered with HTTP 429.
+            ExploreUnavailableError: Google showed the new, sign-in-only Explore page.
             ScrapingError: The export button did not appear or the download failed.
         """
         self.start()
@@ -166,6 +178,10 @@ class PlaywrightBrowser:
         if response is not None and response.status == 429:
             raise RateLimitError("Google Trends answered 429 (too many requests).")
         self._accept_consent()
+        requested, landed = urlparse(url).path, urlparse(page.url).path
+        if landed != requested and requested.endswith("/trends/explore") and landed.endswith("/explore"):
+            self._save_debug_snapshot("classic-explore-unavailable")
+            raise ExploreUnavailableError(EXPLORE_UNAVAILABLE_MESSAGE.format(url=url, where=page.url))
 
         button = page.locator(EXPORT_BUTTON_SELECTOR).first
         try:
@@ -175,6 +191,11 @@ class PlaywrightBrowser:
             if NO_DATA_PATTERN.search(text):
                 logger.info("Google Trends has not enough data for %s", url)
                 return ""
+            if SIGN_IN_PATTERN.search(text):
+                self._save_debug_snapshot("classic-explore-unavailable")
+                raise ExploreUnavailableError(
+                    EXPLORE_UNAVAILABLE_MESSAGE.format(url=url, where="a sign-in prompt")
+                ) from exc
             self._save_debug_snapshot("no-export-button")
             failed = [f"{path}: {status}" for status, path in self.api_responses if status >= 400]
             if RATE_LIMIT_PATTERN.search(text) or any(s == 429 for s, _ in self.api_responses):

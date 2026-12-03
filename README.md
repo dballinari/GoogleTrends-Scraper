@@ -84,6 +84,13 @@ return an empty or partly empty DataFrame. Logging (`logging.getLogger("gtrends_
 what the scraper is doing. Set the environment variable `GTRENDS_DEBUG_DIR` to a folder to save a
 screenshot and the HTML of every page on which the download failed.
 
+### Classic Explore is being retired
+
+The scraper uses Google Trends' classic Explore page, which Google says is "expiring soon". Its
+replacement at `trends.google.com/explore` only works for signed-in users and is not supported yet.
+When Google stops serving the classic page, the scraper raises `gtrends_scraper.ExploreUnavailableError`
+right away instead of retrying.
+
 ## How the rescaling works
 
 Google Trends normalises every query so that its maximum is 100, so the daily pieces of a long range
