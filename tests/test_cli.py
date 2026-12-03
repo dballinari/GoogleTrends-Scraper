@@ -1,4 +1,5 @@
 import pandas as pd
+import pytest
 
 from gtrends_scraper import cli
 
@@ -49,3 +50,28 @@ def test_cli_passes_browser_options(monkeypatch):
     )
     assert seen["headless"] is False
     assert seen["channel"] == "chrome"
+
+
+def test_cli_profile_is_passed_to_browser(monkeypatch):
+    seen = {}
+
+    def factory(**kwargs):
+        seen.update(kwargs)
+        return FakeGoogle()
+
+    monkeypatch.setattr("gtrends_scraper.scraper.PlaywrightBrowser", factory)
+    cli.main(["foo", "-s", "2019-01-01", "-e", "2019-01-05", "--sleep", "0", "--profile", "prof"])
+    assert seen["user_data_dir"] == "prof"
+
+
+def test_cli_login(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli, "login", lambda profile, channel=None: calls.append((profile, channel)))
+    assert cli.main(["--login", "--profile", "prof", "--channel", "chrome"]) == 0
+    assert calls == [("prof", "chrome")]
+
+
+@pytest.mark.parametrize("argv", [["--login"], ["foo"], ["-s", "2019-01-01", "-e", "2019-01-02"]])
+def test_cli_rejects_incomplete_arguments(argv):
+    with pytest.raises(SystemExit):
+        cli.main(argv)

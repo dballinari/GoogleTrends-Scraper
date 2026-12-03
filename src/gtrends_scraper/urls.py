@@ -8,6 +8,9 @@ from urllib.parse import quote, urlencode
 
 EXPLORE_URL = "https://trends.google.com/trends/explore"
 HOME_URL = "https://trends.google.com/trends/"
+EXPLORE_HOST = "https://trends.google.com/"
+#: Google sign-in page that returns to the new Explore page afterwards.
+LOGIN_URL = "https://accounts.google.com/ServiceLogin?continue=https://trends.google.com/explore"
 DATE_FORMAT = "%Y-%m-%d"
 
 

@@ -91,6 +91,19 @@ replacement at `trends.google.com/explore` only works for signed-in users and is
 When Google stops serving the classic page, the scraper raises `gtrends_scraper.ExploreUnavailableError`
 right away instead of retrying.
 
+To prepare for the new page, the scraper can use a browser profile that is signed in to Google:
+
+```bash
+gtrends-scraper --login --profile ~/.gtrends-profile --channel chrome   # sign in once, in a window
+gtrends-scraper bitcoin -s 2024-01-01 -e 2024-06-30 --profile ~/.gtrends-profile --channel chrome
+```
+
+or in Python, `gtrends_scraper.login("~/.gtrends-profile", channel="chrome")` and
+`GoogleTrendsScraper(user_data_dir="~/.gtrends-profile", channel="chrome")`. Google is more willing
+to accept a sign-in from an installed Chrome (`channel="chrome"`) than from Playwright's Chromium.
+Scraping as a signed-in user is subject to Google's terms for your account; use a separate account
+if in doubt.
+
 ## How the rescaling works
 
 Google Trends normalises every query so that its maximum is 100, so the daily pieces of a long range

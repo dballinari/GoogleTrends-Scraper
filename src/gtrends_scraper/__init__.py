@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version
 
-from .browser import PlaywrightBrowser
+from .browser import PlaywrightBrowser, login
 from .exceptions import (
     ExploreUnavailableError,
     GoogleTrendsError,
@@ -31,4 +31,5 @@ __all__ = [
     "ScrapingError",
     "__version__",
     "get_trends",
+    "login",
 ]

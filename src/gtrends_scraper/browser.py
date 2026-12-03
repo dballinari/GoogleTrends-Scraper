@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlparse
 
 from .exceptions import ExploreUnavailableError, RateLimitError, ScrapingError
-from .urls import HOME_URL
+from .urls import EXPLORE_HOST, HOME_URL, LOGIN_URL
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, BrowserContext, Page, Playwright
@@ -61,6 +61,9 @@ class PlaywrightBrowser:
         channel: Optional browser channel such as ``"chrome"`` or ``"msedge"``
             to use a locally installed browser.
         launch_options: Extra keyword arguments for ``chromium.launch``.
+        user_data_dir: Folder of a persistent browser profile. Cookies, and so a
+            Google sign-in made with :func:`login`, are kept there between runs.
+            Google's new Explore page only works for signed-in users.
     """
 
     def __init__(
@@ -71,6 +74,7 @@ class PlaywrightBrowser:
         executable_path: str | None = None,
         channel: str | None = None,
         launch_options: dict[str, Any] | None = None,
+        user_data_dir: str | os.PathLike[str] | None = None,
     ) -> None:
         self.headless = headless
         self.language = language
@@ -78,6 +82,7 @@ class PlaywrightBrowser:
         self.executable_path = executable_path
         self.channel = channel
         self.launch_options = dict(launch_options or {})
+        self.user_data_dir = Path(user_data_dir).expanduser() if user_data_dir else None
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
         self._context: BrowserContext | None = None
@@ -103,14 +108,27 @@ class PlaywrightBrowser:
         options: dict[str, Any] = {
             "headless": self.headless,
             "args": ["--disable-blink-features=AutomationControlled"],
+            # Google refuses sign-in in browsers that announce automation.
+            "ignore_default_args": ["--enable-automation"],
             **self.launch_options,
         }
         if self.executable_path:
             options["executable_path"] = self.executable_path
         if self.channel:
             options["channel"] = self.channel
+        context_options: dict[str, Any] = {
+            "locale": self.language,
+            "accept_downloads": True,
+            "viewport": {"width": 1920, "height": 1080},
+        }
         try:
-            self._browser = self._playwright.chromium.launch(**options)
+            if self.user_data_dir is not None:
+                self.user_data_dir.mkdir(parents=True, exist_ok=True)
+                self._context = self._playwright.chromium.launch_persistent_context(
+                    str(self.user_data_dir), **options, **context_options
+                )
+            else:
+                self._browser = self._playwright.chromium.launch(**options)
         except Exception as exc:
             self.close()
             raise ScrapingError(
@@ -119,20 +137,26 @@ class PlaywrightBrowser:
             ) from exc
 
         # Headless Chromium announces itself as "HeadlessChrome", which Google may block.
-        probe = self._browser.new_page()
-        user_agent = probe.evaluate("navigator.userAgent")
-        probe.close()
-        self._context = self._browser.new_context(
-            locale=self.language,
-            accept_downloads=True,
-            viewport={"width": 1920, "height": 1080},
-            user_agent=user_agent.replace("HeadlessChrome", "Chrome"),
-        )
+        if self._browser is not None:
+            probe = self._browser.new_page()
+            user_agent = probe.evaluate("navigator.userAgent").replace("HeadlessChrome", "Chrome")
+            probe.close()
+            self._context = self._browser.new_context(**context_options, user_agent=user_agent)
+        assert self._context is not None
+        if self._browser is None and self.headless:
+            # A persistent profile is launched before we can ask for its user agent.
+            first = self._context.pages[0] if self._context.pages else self._context.new_page()
+            user_agent = first.evaluate("navigator.userAgent").replace("HeadlessChrome", "Chrome")
+            self._context.set_extra_http_headers({"User-Agent": user_agent})
+            self._context.add_init_script(
+                f"Object.defineProperty(navigator, 'userAgent', {{get: () => {user_agent!r}}});"
+            )
         self._context.add_init_script(
             "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
         )
         self._context.set_default_timeout(self.timeout_ms)
-        self._page = self._context.new_page()
+        pages = self._context.pages
+        self._page = pages[0] if pages else self._context.new_page()
         self._page.on("response", self._record_api_response)
         if self.warm_up_url:
             # Visiting the home page first sets the cookies the Explore page expects.
@@ -237,3 +261,44 @@ class PlaywrightBrowser:
             with contextlib.suppress(Exception):
                 self._playwright.stop()
         self._page = self._context = self._browser = self._playwright = None
+
+
+def login(
+    user_data_dir: str | os.PathLike[str],
+    channel: str | None = None,
+    executable_path: str | None = None,
+    timeout: float = 600.0,
+) -> None:
+    """Open a visible browser on Google's sign-in page and wait until you are signed in.
+
+    The sign-in is stored in ``user_data_dir``; pass the same folder as
+    ``user_data_dir`` to :class:`PlaywrightBrowser` (or ``GoogleTrendsScraper``)
+    to scrape as that user. Close the window to stop early.
+
+    Args:
+        user_data_dir: Folder of the browser profile to create or reuse.
+        channel: Use an installed browser such as ``"chrome"``. Google is more
+            willing to accept a sign-in from Chrome than from Playwright's Chromium.
+        executable_path: Path to a Chromium/Chrome binary.
+        timeout: Seconds to wait for the sign-in before giving up.
+
+    Raises:
+        ScrapingError: The browser could not start, or no sign-in happened in time.
+    """
+    browser = PlaywrightBrowser(
+        headless=False, channel=channel, executable_path=executable_path, user_data_dir=user_data_dir
+    )
+    browser.warm_up_url = None
+    browser.start()
+    page = browser._page
+    assert page is not None
+    try:
+        page.goto(LOGIN_URL, wait_until="domcontentloaded")
+        logger.warning("Sign in to Google in the browser window (waiting up to %.0f s).", timeout)
+        try:
+            page.wait_for_url(lambda url: url.startswith(EXPLORE_HOST), timeout=timeout * 1000)
+        except Exception as exc:
+            raise ScrapingError("No Google sign-in was completed in the browser window.") from exc
+        logger.warning("Signed in; the session is saved in %s", user_data_dir)
+    finally:
+        browser.close()

@@ -25,6 +25,8 @@ First release as an installable package, `gtrends-scraper`.
 - Google's cookie consent page (EU, UK, Switzerland) is answered automatically.
 - `ExploreUnavailableError` (not retried) when Google redirects the classic Explore page to the new,
   sign-in-only Explore page or shows its sign-in prompt.
+- `user_data_dir` / `--profile` keep a persistent browser profile (and Google sign-in) between runs;
+  `login()` / `--login` open a window to sign in once.
 - Unit tests, a browser test against a local mock page, and GitHub Actions CI.
 - MIT license.
 
