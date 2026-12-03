@@ -1,0 +1,87 @@
+name: CI
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+
+  test:
+    name: test (${{ matrix.os }}, py${{ matrix.python-version }}${{ matrix.oldest && ', oldest deps' || '' }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python-version: ["3.10", "3.12", "3.14"]
+        oldest: [false]
+        include:
+          - os: ubuntu-latest
+            python-version: "3.10"
+            oldest: true
+          - os: windows-latest
+            python-version: "3.13"
+            oldest: false
+          - os: macos-latest
+            python-version: "3.13"
+            oldest: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
+      # System libraries come from the latest Playwright, which knows the current runner image.
+      - run: python -m playwright install-deps chromium
+        if: runner.os == 'Linux'
+      - name: Install the oldest supported dependencies
+        if: matrix.oldest
+        run: pip install "numpy==1.23.5" "pandas==1.5.3" "playwright==1.40.0"
+      - run: python -m playwright install chromium
+      - run: pytest --cov=gtrends_scraper --cov-report=term-missing
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install build twine
+      - run: python -m build
+      - run: twine check --strict dist/*
+      - name: Smoke-test the wheel
+        run: |
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install dist/*.whl
+          /tmp/venv/bin/gtrends-scraper --version
+          /tmp/venv/bin/python -c "import gtrends_scraper; print(gtrends_scraper.__all__)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
