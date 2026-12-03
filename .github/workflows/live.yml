@@ -19,8 +19,6 @@ jobs:
   live:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Google answers 429 to GitHub's data-centre IPs, so this job reports but never blocks.
-    continue-on-error: true
     env:
       GTRENDS_LIVE: "1"
       GTRENDS_DEBUG_DIR: ${{ github.workspace }}/debug
@@ -31,12 +29,17 @@ jobs:
           python-version: "3.13"
       - run: pip install -e ".[dev]"
       - run: python -m playwright install --with-deps chromium
-      - run: pytest -m live -o log_cli=true -o log_cli_level=INFO
+      # Google answers 429 to GitHub's data-centre IPs, so this step reports but never blocks.
+      - id: live
+        run: pytest -m live -o log_cli=true -o log_cli_level=INFO
+        continue-on-error: true
+      - if: steps.live.outcome == 'failure'
+        run: echo "::warning::Live test against trends.google.com failed (see the log above)."
       - name: Summarize failed page loads
-        if: failure()
+        if: steps.live.outcome == 'failure'
         run: python .github/scripts/summarize_debug.py debug
       - name: Upload screenshots of failed page loads
-        if: failure()
+        if: steps.live.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: live-debug
