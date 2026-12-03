@@ -11,7 +11,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from gtrends_scraper import GoogleTrendsScraper, PlaywrightBrowser, RateLimitError, ScrapingError
+from gtrends_scraper import (
+    ExploreUnavailableError,
+    GoogleTrendsScraper,
+    PlaywrightBrowser,
+    RateLimitError,
+    ScrapingError,
+)
 
 pytestmark = pytest.mark.browser
 
@@ -39,6 +45,10 @@ EXPLORE_PAGE = f"""<!doctype html><html><body>
 
 NO_DATA_PAGE = "<html><body><p>Hmm, your search doesn't have enough data to show here.</p></body></html>"
 BROKEN_PAGE = "<html><body><p>Oops! Something went wrong.</p></body></html>"
+SIGN_IN_PAGE = (
+    "<html><body><p>Sign in to try the new Explore</p>"
+    "<p>Classic Explore is expiring soon, but you can still use it for a little longer.</p></body></html>"
+)
 THROTTLED_PAGE = (
     "<html><body><p>Oops! Something went wrong.</p>"
     "<script>fetch('/trends/api/widgetdata/multiline?req=1')</script></body></html>"
@@ -47,11 +57,19 @@ THROTTLED_PAGE = (
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith("/trends/explore"):
+            # Google redirecting the classic page to the new Explore page.
+            self.send_response(302)
+            self.send_header("Location", "/explore")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         routes = {
             "/explore": (200, EXPLORE_PAGE),
             "/nodata": (200, NO_DATA_PAGE),
             "/broken": (200, BROKEN_PAGE),
             "/throttled": (200, THROTTLED_PAGE),
+            "/signin": (200, SIGN_IN_PAGE),
         }
         status, body = routes.get(self.path.split("?")[0], (429, "Too Many Requests"))
         payload = body.encode()
@@ -126,3 +144,13 @@ def test_scraper_end_to_end_with_real_browser(server, browser, monkeypatch):
     scraper = GoogleTrendsScraper(sleep=0, browser=browser)
     data = scraper.get_trends("foo", "2019-01-01", "2019-01-03")
     assert data["foo"].tolist() == [40.0, 100.0, 0.5]
+
+
+def test_sign_in_wall_raises_explore_unavailable(server, browser):
+    with pytest.raises(ExploreUnavailableError, match="sign-in prompt"):
+        browser.fetch_csv(f"{server}/signin")
+
+
+def test_redirect_to_new_explore_raises_explore_unavailable(server, browser):
+    with pytest.raises(ExploreUnavailableError, match="classic Explore"):
+        browser.fetch_csv(f"{server}/trends/explore?q=foo")

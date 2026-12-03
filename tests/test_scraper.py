@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 import gtrends_scraper
-from gtrends_scraper import GoogleTrendsScraper, ScrapingError
+from gtrends_scraper import ExploreUnavailableError, GoogleTrendsScraper, ScrapingError
 from gtrends_scraper.rescaling import normalize
 
 from .fake_google import FakeGoogle
@@ -89,6 +89,19 @@ def test_gives_up_after_max_retries():
             "foo", "2019-01-01", "2019-01-31"
         )
     assert len(fake.urls) == 2
+
+
+def test_explore_unavailable_is_not_retried():
+    class NewExploreOnly(FakeGoogle):
+        def fetch_csv(self, url):
+            self.urls.append(url)
+            raise ExploreUnavailableError("sign-in required")
+
+    fake = NewExploreOnly()
+    scraper = GoogleTrendsScraper(sleep=0, browser=fake, max_retries=5)
+    with pytest.raises(ExploreUnavailableError):
+        scraper.get_trends("foo", "2019-01-01", "2019-01-31")
+    assert len(fake.urls) == 1
 
 
 def test_no_data_gives_empty_frame():

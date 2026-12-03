@@ -15,6 +15,14 @@ class RateLimitError(ScrapingError):
     """Google Trends answered with HTTP 429 (too many requests)."""
 
 
+class ExploreUnavailableError(ScrapingError):
+    """Google did not serve the classic Explore page this package scrapes.
+
+    Google is replacing the classic Explore page with a new one that only works
+    for signed-in users. Retrying does not help.
+    """
+
+
 class ParseError(GoogleTrendsError):
     """A file downloaded from Google Trends could not be parsed."""
 
