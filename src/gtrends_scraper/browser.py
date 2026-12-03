@@ -245,11 +245,12 @@ class PlaywrightBrowser:
         stem = Path(directory) / f"{time.strftime('%Y%m%d-%H%M%S')}-{reason}"
         try:
             stem.parent.mkdir(parents=True, exist_ok=True)
-            self._page.screenshot(path=f"{stem}.png", full_page=True)
+            # Own timeout: the page's default can be a few seconds, too short for a full-page shot.
+            self._page.screenshot(path=f"{stem}.png", full_page=True, timeout=30_000)
             Path(f"{stem}.html").write_text(self._page.content(), encoding="utf-8")
             logger.warning("Saved debug snapshot to %s.png/.html", stem)
         except Exception as exc:
-            logger.debug("Could not save debug snapshot: %s", exc)
+            logger.warning("Could not save debug snapshot: %s", exc)
 
     def close(self) -> None:
         """Close the browser and stop Playwright."""
