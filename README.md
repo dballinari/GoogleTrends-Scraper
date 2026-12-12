@@ -1,6 +1,10 @@
 # gtrends-scraper
 
-[![CI](https://github.com/dballinari/GoogleTrends-Scraper/actions/workflows/ci.yml/badge.svg)](https://github.com/dballinari/GoogleTrends-Scraper/actions/workflows/ci.yml)
+[![CI](https://github.com/dballinari/GoogleTrends-Scraper/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/dballinari/GoogleTrends-Scraper/actions/workflows/ci.yml)
+[![coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/dballinari/GoogleTrends-Scraper/badges/coverage.json)](https://github.com/dballinari/GoogleTrends-Scraper/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/gtrends-scraper)](https://pypi.org/project/gtrends-scraper/)
+[![Python versions](https://img.shields.io/pypi/pyversions/gtrends-scraper)](https://pypi.org/project/gtrends-scraper/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/dballinari/GoogleTrends-Scraper/blob/master/LICENSE)
 
 Scrape **daily** [Google Trends](https://trends.google.com/trends/) data over long time periods.
 
