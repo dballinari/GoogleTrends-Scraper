@@ -62,7 +62,43 @@ jobs:
         if: matrix.oldest
         run: pip install "numpy==1.23.5" "pandas==1.5.3" "playwright==1.40.0"
       - run: python -m playwright install chromium
-      - run: pytest --cov=gtrends_scraper --cov-report=term-missing
+      - run: pytest --cov=gtrends_scraper --cov-report=term-missing --cov-report=json
+      - name: Upload coverage report
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.14' && !matrix.oldest
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage.json
+
+  coverage-badge:
+    # Publishes the coverage percentage to the `badges` branch, read by the README badge.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage
+      - name: Write badge JSON
+        run: |
+          python - <<'PY'
+          import json
+          pct = json.load(open("coverage.json"))["totals"]["percent_covered"]
+          color = "brightgreen" if pct >= 90 else "green" if pct >= 80 else "yellow" if pct >= 70 else "orange" if pct >= 60 else "red"
+          json.dump({"schemaVersion": 1, "label": "coverage", "message": f"{pct:.0f}%", "color": color}, open("/tmp/coverage-badge.json", "w"))
+          PY
+      - name: Push to badges branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch origin badges; then git checkout -B badges FETCH_HEAD; else git checkout --orphan badges && git rm -rfq .; fi
+          cp /tmp/coverage-badge.json coverage.json
+          git add coverage.json
+          git diff --cached --quiet || git commit -m "Update coverage badge [skip ci]"
+          git push origin badges
 
   build:
     runs-on: ubuntu-latest
